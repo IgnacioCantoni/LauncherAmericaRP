@@ -1,0 +1,5 @@
+0b6be858e01cb7a1925c255bee3b7ffeaa9280ed07b0401a9d5975883aa19763 modelos-1
+# Generado por AmericaRP.exe --manifiesto. No editar a mano.
+619d2255b0e309d24b6503d1962e6718b19b4faffd633c5d362fa5e7fb356e7b SAMP/CUSTOM.ide
+4b80ca3b207997fabbdf23a1e327dbbf37de7f5b2a82871a6155bba495bf9756 SAMP/custom.img
+1b4fd99903cde72d00c799e93f19d3013b158a84c0caef40e776deec222bb975 americarp/LICENCIAS-modelos.txt
