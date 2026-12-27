@@ -173,6 +173,17 @@ Para instalar el SA-MP solo, subí `samp.exe`, `samp.dll` y el resto de los arch
 
 Límite: GitHub no acepta archivos de más de 100 MB en el repo.
 
+### Modelos propios del server (custom.img)
+
+`SAMP/custom.img` y `SAMP/CUSTOM.ide` tienen los carteles, muebles y locales propios. Pesan demasiado para el repo, así que van en `modelos.zip`, en una Release aparte, y `actualizaciones/modelos.txt` dice cuál es: la primera línea es la huella del zip y la etiqueta de la Release, y las demás son los archivos que trae con su huella. Antes de jugar, el launcher baja el zip solo si al jugador le falta alguno o lo tiene distinto (unos 190 MB; necesita unos 700 MB libres mientras instala).
+
+Para publicar otra versión, siempre en este orden:
+
+1. Armá una carpeta con `SAMP\custom.img`, `SAMP\CUSTOM.ide` y `americarp\LICENCIAS-modelos.txt`.
+2. `AmericaRP.exe --modelos <carpeta> modelos-2` (el número que siga). Deja `modelos.zip` acá y escribe `actualizaciones/modelos.txt`.
+3. En GitHub, una Release con esa etiqueta, marcada como **pre-release** (si no, el link "latest" deja de llevar al launcher), con `modelos.zip`.
+4. Recién después, commit y push de `actualizaciones/modelos.txt`.
+
 ## Mods opcionales
 
 Los mods de la pestaña MODS los publica el staff desde este repo. Los jugadores no suben mods desde el launcher: un mod puede traer un `.asi` o un `.dll`, que es código que corre en la PC de cada jugador, así que solo entra lo que revisó un moderador. Si un jugador quiere sumar uno, lo pasa por Discord.

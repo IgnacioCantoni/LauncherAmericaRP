@@ -1,6 +1,9 @@
 # Qué trae cada versión del launcher. Se ve en NOTICIAS > LAUNCHER. La más nueva arriba.
 # Formato: "## fecha | Launcher | versión" y abajo los cambios, cada uno con "- ".
 
+## 2026-12-27 | Launcher | 1.5.4
+- El launcher baja solo los modelos nuevos del server: carteles, muebles y locales propios. La primera vez son unos 190 MB.
+
 ## 2026-11-26 | Launcher | 1.5.3
 - Los personajes ya no hablan solos cuando les pegás, se caen o los chocás. Los quejidos siguen.
 

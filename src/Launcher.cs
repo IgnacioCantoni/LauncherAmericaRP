@@ -28,7 +28,7 @@ static class Config
 {
     // Lo que cambia de un server a otro. Después de tocarlo, volvé a compilar.
     // Versión de este launcher. Para sacar una nueva, ver "Sacar una versión nueva del launcher" en el README.
-    public const string Version = "1.5.3";
+    public const string Version = "1.5.4";
     // Servidores que se eligen en INICIO: nombre, dirección y puerto. Sin dirección = "Todavía sin IP", no se puede elegir.
     // La del OFICIAL se pisa con la de ServidorUrl al abrir; esta queda por si no hay internet o GitHub no contesta.
     public static readonly Tuple<string, string, int>[] Servidores =
@@ -43,6 +43,10 @@ static class Config
     public const string ParchesUrl = Repo + "parches.txt";            // cambios del server, mismo formato que las noticias
     public const string NovedadesUrl = Repo + "launcher/novedades.txt"; // qué trae cada versión del launcher
     public const string ManifiestoUrl = Repo + "actualizaciones/manifiesto.txt";
+    // Modelos propios del server (SAMP/custom.img y CUSTOM.ide): pesan demasiado para el repo, así que van comprimidos en una
+    // Release. La primera línea de modelos.txt es la huella y la etiqueta de esa Release; las demás, lo que trae el zip.
+    public const string ModelosUrl = Repo + "actualizaciones/modelos.txt";
+    public const string ModelosZipUrl = "https://github.com/IgnacioCantoni/LauncherAmericaRP/releases/download/{0}/modelos.zip";
     // El launcher se actualiza solo: launcher/version.txt dice la última versión y la huella de su .exe, que está en la
     // Release de GitHub con la etiqueta v<versión>. VersionUrl vacío = no se actualiza.
     public const string VersionUrl = Repo + "launcher/version.txt";
@@ -1055,6 +1059,59 @@ static class Actualizador
         }
         finally { if (File.Exists(zip)) File.Delete(zip); }
         return true;
+    }
+
+    // Baja los modelos propios si falta alguno o cambió, y devuelve las rutas que reparte.
+    public static List<string> InstalarModelos(string carpetaGta, string texto, string zipUrl, Action<string, int> progreso)
+    {
+        List<KeyValuePair<string, string>> lista = LeerManifiesto(texto), archivos = lista.Skip(1).ToList();
+        if (archivos.Count == 0 || !Regex.IsMatch(lista[0].Value, "^[a-z0-9.-]+$")) throw new InvalidDataException("modelos.txt no tiene el formato esperado.");
+        progreso("Revisando los modelos del server...", 0);
+        if (archivos.All(a => File.Exists(RutaSegura(carpetaGta, a.Value)) && HuellaRapida(RutaSegura(carpetaGta, a.Value)) == a.Key))
+            return archivos.Select(a => a.Value).ToList();
+        string zip = RutaSegura(carpetaGta, "modelos.zip.descarga");
+        try
+        {
+            Bajar(string.Format(zipUrl, lista[0].Value), zip, "Bajando los modelos del server", progreso);
+            if (Sha256(zip) != lista[0].Key) throw new InvalidDataException("La descarga de los modelos del server quedó incompleta. Probá de nuevo.");
+            progreso("Instalando los modelos del server...", 100);
+            using (ZipArchive z = ZipFile.OpenRead(zip))
+                foreach (KeyValuePair<string, string> a in archivos)
+                {
+                    ZipArchiveEntry e = z.Entries.FirstOrDefault(x => x.FullName.Replace('\\', '/') == a.Value);
+                    if (e == null) throw new InvalidDataException("El zip de los modelos no trae " + a.Value + ".");
+                    string temporal = RutaSegura(carpetaGta, a.Value) + ".descarga";
+                    Directory.CreateDirectory(Path.GetDirectoryName(temporal));
+                    e.ExtractToFile(temporal, true);
+                    if (Sha256(temporal) != a.Key) throw new InvalidDataException("No coincide " + a.Value + " de los modelos del server.");
+                }
+            // Recién con todo bien se reemplaza: la imagen y su lista de modelos tienen que ser de la misma versión.
+            foreach (KeyValuePair<string, string> a in archivos)
+            {
+                string destino = RutaSegura(carpetaGta, a.Value);
+                try { File.Delete(destino); File.Move(destino + ".descarga", destino); }
+                catch (IOException) { throw new IOException("No se pudo reemplazar " + a.Value + ". Cerrá el GTA y probá de nuevo."); }
+            }
+        }
+        finally
+        {
+            File.Delete(zip);
+            foreach (KeyValuePair<string, string> a in archivos)
+            {
+                string temporal = RutaSegura(carpetaGta, a.Value) + ".descarga";
+                if (File.Exists(temporal)) File.Delete(temporal);
+            }
+        }
+        progreso("Modelos del server al día.", 100);
+        return archivos.Select(a => a.Value).ToList();
+    }
+
+    // Arma modelos.zip con lo que hay en la carpeta y devuelve el modelos.txt que le corresponde.
+    public static string EmpaquetarModelos(string carpeta, string etiqueta, string zip)
+    {
+        if (File.Exists(zip)) File.Delete(zip);
+        ZipFile.CreateFromDirectory(carpeta, zip);
+        return Sha256(zip) + " " + etiqueta + "\n" + GenerarManifiesto(carpeta);
     }
 
     // Saca las voces de los personajes (lo que dicen al pegarles, caerse, etc.): el índice de audio deja solo el primer banco
@@ -2435,7 +2492,11 @@ class Ventana : Lienzo
         var repartidos = new List<string>();
         if (Config.ManifiestoUrl.Length > 0 && File.Exists(Path.Combine(carpeta, "gta_sa.exe")))
         {
-            try { repartidos.AddRange((await Task.Run(() => Actualizador.Aplicar(carpeta, Config.ManifiestoUrl, Avisar))).Entradas.Select(e => e.Value)); }
+            try
+            {
+                repartidos.AddRange((await Task.Run(() => Actualizador.Aplicar(carpeta, Config.ManifiestoUrl, Avisar))).Entradas.Select(e => e.Value));
+                repartidos.AddRange(await Task.Run(() => Actualizador.InstalarModelos(carpeta, Web.Texto(Config.ModelosUrl), Config.ModelosZipUrl, Avisar)));
+            }
             catch (Exception ex)
             {
                 Avisar("No se pudo actualizar.", 0);
@@ -3644,6 +3705,13 @@ static class Programa
             Console.WriteLine("Manifiesto escrito en " + salida);
             return 0;
         }
+        if (args.Length == 3 && args[0] == "--modelos")
+        {
+            string salida = Path.Combine(Path.GetDirectoryName(Application.ExecutablePath), "actualizaciones", "modelos.txt");
+            File.WriteAllText(salida, Actualizador.EmpaquetarModelos(args[1], args[2], "modelos.zip"), new UTF8Encoding(false));
+            Console.WriteLine("Listo modelos.zip y " + salida);
+            return 0;
+        }
         Autoactualizacion.BorrarViejo(Application.ExecutablePath);
         Application.EnableVisualStyles();
         using (var arranque = new Arranque()) Application.Run(arranque);
@@ -3756,6 +3824,32 @@ static class Prueba
             Ver(File.ReadAllText(asi) == "cef.asi" && !File.Exists(asi + ".off"), "CEF: se vuelve a prender");
         }
         finally { Directory.Delete(carpeta, true); }
+
+        // Modelos del server: baja e instala lo que falta, no vuelve a bajar y con un zip cambiado no toca nada.
+        carpeta = Path.Combine(Path.GetTempPath(), "amrp-modelos-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Path.Combine(carpeta, "src", "SAMP"));
+        string cacheReal = Actualizador.CacheRuta;
+        Actualizador.CacheRuta = Path.Combine(carpeta, "huellas.txt");
+        Actualizador.OlvidarHuellas();
+        try
+        {
+            string gta = Path.Combine(carpeta, "gta"), img = Path.Combine(gta, "SAMP", "custom.img"), zip = Path.Combine(carpeta, "modelos.zip");
+            string url = "file://" + carpeta.Replace('\\', '/') + "/{0}.zip";
+            File.WriteAllText(Path.Combine(carpeta, "src", "SAMP", "custom.img"), "imagen");
+            File.WriteAllText(Path.Combine(carpeta, "src", "SAMP", "CUSTOM.ide"), "lista");
+            string texto = Actualizador.EmpaquetarModelos(Path.Combine(carpeta, "src"), "modelos", zip);
+            Directory.CreateDirectory(Path.Combine(gta, "SAMP"));
+            File.WriteAllText(img, "de antes");
+            Ver(Tira(() => Actualizador.InstalarModelos(gta, new string('b', 64) + texto.Substring(64), url, delegate { })) && File.ReadAllText(img) == "de antes"
+                && !File.Exists(Path.Combine(gta, "SAMP", "CUSTOM.ide")), "modelos: con otra huella no cambia nada");
+            var rutas = Actualizador.InstalarModelos(gta, texto, url, delegate { });
+            Ver(rutas.Count == 2 && File.ReadAllText(img) == "imagen" && File.ReadAllText(Path.Combine(gta, "SAMP", "CUSTOM.ide")) == "lista"
+                && Directory.GetFiles(gta, "*.descarga", SearchOption.AllDirectories).Length == 0, "modelos: instala todo y no deja restos");
+            File.Delete(zip);
+            Ver(Actualizador.InstalarModelos(gta, texto, url, delegate { }).Count == 2, "modelos: si ya están no baja nada");
+            Ver(Tira(() => Actualizador.InstalarModelos(gta, new string('a', 64) + " ../otra\n" + new string('a', 64) + " a.txt", url, delegate { })), "modelos: rechaza etiquetas raras");
+        }
+        finally { Directory.Delete(carpeta, true); Actualizador.CacheRuta = cacheReal; Actualizador.OlvidarHuellas(); }
 
         string sha64 = new string('a', 64);
         var ver = Autoactualizacion.Leer("1.2.0 " + sha64 + "\r\n");
