@@ -7,6 +7,8 @@
 //    paredón, en pose de caída, durante segundos. En el aire se le deja un poco de velocidad para que se suelte.
 //  - Escalones: el piso que se busca al bajar un desnivel era 25 cm a 30 FPS y 1 cm a 880. Se busca siempre a 25 cm.
 //  - Girar: los vehículos pierden 1% del giro por cuadro.
+//  - Gancho de la grúa (y capós y paragolpes sueltos): el empujón que lo hamaca se mide contra el cuadro anterior, pero una
+//    de las dos velocidades descuenta el centro de masa y la otra no. Al girar, esa diferencia entra entera en cada cuadro.
 //  - Agua: samp.dll (0.3.7-R5) duerme hasta 21 ms por cuadro mientras se nada (47 FPS). Sin eso, las salpicaduras salen una
 //    vez por cuadro: se reparten al azar para que salgan las mismas por segundo (idea de Framerate Vigilante, MIT).
 #include <windows.h>
@@ -77,6 +79,21 @@ static float __cdecl buscar_piso(BYTE *ped)                 // cuánto más abaj
 static __attribute__((naked)) void buscar_piso_asm(void)    // reemplaza fmul [-0,15]. st0 = paso, ecx = el personaje
 {
     __asm__("fstp st(0)\n push ecx\n push ecx\n call %P0\n pop ecx\n pop ecx\n ret" :: "i"(buscar_piso));
+}
+
+static vec *__fastcall velocidad_panel(BYTE *fisico, int edx, vec *sale, vec punto)
+{
+    (void)edx;
+    float c = cuadros30();
+    if (c < 1.0f && !(fisico[0x40] & 0x40)) {               // con ese bit el GTA no descuenta el centro de masa
+        const float *m = *(const float **)(fisico + 0x14);
+        const vec *cm = (const vec *)(fisico + 0xA4);
+        c = 1.0f - c;                                       // correr el punto deja descontada solo la parte de este cuadro
+        punto.x += (m[0] * cm->x + m[4] * cm->y + m[8] * cm->z) * c;
+        punto.y += (m[1] * cm->x + m[5] * cm->y + m[9] * cm->z) * c;
+        punto.z += (m[2] * cm->x + m[6] * cm->y + m[10] * cm->z) * c;
+    }
+    return ((vec *(__thiscall *)(void *, vec *, vec))0x542CE0)(fisico, sale, punto);
 }
 
 static BOOL sale_ahora(void)
@@ -156,6 +173,7 @@ static void parchar_gta(void)
     llamada(0x6073C4, 0x602C00, probar_atascado);
     saltar_a(0x54555F, "\xD9\x44\x24\x6C\xD9\xE0", roce_asm);
     saltar_a(0x5E2552, "\xD8\x0D\x30\xC3\x86\x00", buscar_piso_asm);
+    llamada(0x6F4A14, 0x542CE0, velocidad_panel);
     llamada(0x68ADE2, 0x4AA440, particula);
     llamada(0x68AD31, 0x4AA440, particula);
     llamada(0x68AEBA, 0x4A9BE0, salpicadura);
